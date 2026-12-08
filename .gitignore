@@ -1,0 +1,15 @@
+# 个人数据：不要上传
+config.json
+draft.json
+history/
+images/
+保存的导图/
+*.log
+.write_test
+
+# 打包产物
+发布/
+build/
+dist/
+*.spec
+__pycache__/
