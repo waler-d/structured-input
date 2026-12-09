@@ -75,11 +75,23 @@ Say "`n[5/5] 压缩 ..."
 $zipExe = Join-Path $out "结构化输入-Windows-v$ver.zip"
 $zipSrc = Join-Path $out "结构化输入-源码-v$ver.zip"
 foreach ($z in @($zipExe, $zipSrc)) { if (Test-Path $z) { Remove-Item $z -Force } }
-# 不用 Compress-Archive：Windows PowerShell 5.1 生成的 zip 路径用反斜杠，Mac/7-Zip 解压会乱
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$lvl = [System.IO.Compression.CompressionLevel]::Optimal
-[System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $dist 'StructuredInput'), $zipExe, $lvl, $true)
-[System.IO.Compression.ZipFile]::CreateFromDirectory($src, $zipSrc, $lvl, $false)
+# 用 Python 压缩：PowerShell 自带的压缩（Compress-Archive / .NET ZipFile）在 Windows PowerShell 5.1 下
+# 生成的 zip 路径是反斜杠，Mac / 7-Zip / GitHub 解压会乱
+$zipPy = @'
+import os, sys, zipfile
+def mk(zp, root, prefix):
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for d, _, fs in os.walk(root):
+            for f in fs:
+                p = os.path.join(d, f)
+                z.write(p, os.path.normpath(os.path.join(prefix, os.path.relpath(p, root))).replace(os.sep, "/"))
+mk(sys.argv[1], sys.argv[2], "StructuredInput")
+mk(sys.argv[3], sys.argv[4], "")
+'@
+$zipPyFile = Join-Path $work 'zip_release.py'
+[System.IO.File]::WriteAllText($zipPyFile, $zipPy, (New-Object System.Text.UTF8Encoding $false))
+& $pyExe $zipPyFile $zipExe (Join-Path $dist 'StructuredInput') $zipSrc $src
+if (-not (Test-Path $zipExe)) { Fail "压缩失败" }
 $exeDir = Join-Path $out 'StructuredInput'
 if (Test-Path $exeDir) { Remove-Item $exeDir -Recurse -Force -ErrorAction SilentlyContinue }
 Copy-Item (Join-Path $dist 'StructuredInput') $out -Recurse
