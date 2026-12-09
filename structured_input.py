@@ -22,7 +22,7 @@ import traceback
 
 import webview
 
-VERSION = "3.0"
+VERSION = "3.1"
 FROZEN = bool(getattr(sys, "frozen", False))           # 打包成 exe 运行时为 True
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else SCRIPT_DIR
@@ -67,6 +67,7 @@ DEFAULT_CONFIG = {
     "image_send_wait": 1.5,     # 有截图时，按回车发送前额外等待的秒数（等附件上传完）
     "image_keep_days": 30,      # images 文件夹里不再使用的截图保留天数
     "image_max_side": 1280,     # 发送前把截图长边缩到这么多像素以内（省图片 token；0＝不缩放）
+    "text_format": "compact",  # 发送格式：compact＝嵌套列表、最省 token（默认）；numbered＝1 / 1.1 / 1.1.1 全路径编号；markdown＝旧的 # / ## / - 格式
     "use_skill": False,         # 简洁格式：首行「【结构化输入】中心主题」+ 缩进列表，格式说明由 AI 端的 structured-input skill 提供
     "skill_marker": "【结构化输入】",   # 触发 skill 的标识（改了的话 skill 里也要改）
     "preamble": "",             # 文字最前面加的说明（默认不加：AI 本来就看得懂 Markdown 层级，省 token）
@@ -1340,7 +1341,7 @@ class Api:
         c = self._app.cfg
         return {"tags": c["tags"], "preamble": c["preamble"],
                 "image_max_side": c.get("image_max_side", 1280), "image_mode": c.get("image_mode", "paste"),
-                "use_skill": c.get("use_skill", False), "skill_marker": c.get("skill_marker", "【结构化输入】")}
+                "use_skill": c.get("use_skill", False), "text_format": c.get("text_format", "compact"), "skill_marker": c.get("skill_marker", "【结构化输入】")}
 
     def send(self, text, images=None):
         return self._app.send(text, images)

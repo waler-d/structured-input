@@ -220,7 +220,7 @@ const PAD = 26, HGAP = [42, 34, 28];
 const S = {
   root: null, sel: null, editing: false, zoom: 1, mode: 'compact', free: false,
   tags: ['目标','背景','现状','约束','问题','验收'],
-  preamble: '', imgMax: 1280, imageMode: 'paste', useSkill: false, marker: '【结构化输入】',    // 默认不加说明前言：AI 本来就看得懂 Markdown 层级，省 token
+  preamble: '', imgMax: 1280, imageMode: 'paste', useSkill: false, marker: '【结构化输入】', format: 'compact',    // 默认不加说明前言：AI 本来就看得懂 Markdown 层级，省 token
   undo: [], redo: [], sending: false, editSnap: null, editStart: '', clip: null,
   multi: new Set(),            // 多选（框选 / Ctrl+单击）时的全部主题 id，含 S.sel；单选时为空
   imgs: {}                     // 图片 id → dataURL（文件存在 images 文件夹里）
@@ -290,21 +290,80 @@ function shortName(n) {                                   // 对照表里用的�
   return n.tag ? `【${n.tag}】` : (n.img ? '' : '（未命名）');
 }
 /* 返回 { text, images }：images 是按 [图1] [图2]… 顺序排列的图片 id */
+let NUM = null;                                          // 序列化时：主题 id → 层级编号（"2.1.3"）
 function serializeFull() {
-  const images = [], where = []; IMGN = new Map();
+  const images = [], where = []; IMGN = new Map(); NUM = new Map();
+  (function num(n, pre) { n.children.filter(has).forEach((k, i) => { const s = pre ? `${pre}.${i + 1}` : `${i + 1}`; NUM.set(k.id, s); num(k, s); }); })(S.root, '');
   (function w(n, trail) {
     if (!has(n)) return;
     const me = shortName(n), path = me ? [...trail, me] : trail;
-    if (n.img) { images.push(n.img); IMGN.set(n.id, images.length); where.push(path.join(' › ') || '中心主题'); }
+    if (n.img) {
+      images.push(n.img); IMGN.set(n.id, images.length);
+      const rel = path.slice(trail.length && path[0] === shortName(S.root) ? 1 : 0);
+      where.push(S.format === 'markdown' || S.useSkill ? (path.join(' › ') || '中心主题')
+        : S.format === 'compact' ? (rel.slice(-2).join('›') || '主题')
+        : (NUM.has(n.id) ? `${NUM.get(n.id)}（${rel.slice(-2).join(' › ') || '图片'}）` : '主题'));
+    }
     n.children.forEach(k => w(k, path));
   })(S.root, []);
   try {
-    let text = S.useSkill ? serializeSkill(images.length) : serializeCore();
+    let text = S.useSkill ? serializeSkill(images.length) : S.format === 'markdown' ? serializeCore()
+      : S.format === 'numbered' ? serializeNumbered(images.length) : serializeCompact(images.length);
     if (images.length && text && !S.useSkill) {             // 保险：附图对照表 + 总张数（skill 模式下由 skill 让 AI 自己核对）
-      text += `\n\n---\n附图共 ${images.length} 张，按附件顺序对应：\n` + where.map((p, i) => `[图${i + 1}] ${p}`).join('\n');
+      if (S.format === 'compact') text += `\n附图共${images.length}张：` + where.map((p, i) => `图${i + 1}→${p}`).join('；');
+      else text += `\n\n附图共 ${images.length} 张，按附件顺序对应：\n` + where.map((p, i) => `[图${i + 1}] ${p}`).join('\n');
     }
     return { text, images };
-  } finally { IMGN = null; }
+  } finally { IMGN = null; NUM = null; }
+}
+/* 默认格式（紧凑）：标准嵌套列表——AI 训练时见得最多、不用任何说明就能读懂层级，结构开销最小。
+   主题原文里如果出现 # - 1. 这类会被误认成层级的符号，整段用「」包起来，明确告诉 AI 这是原文 */
+const STRUCT_RE = /(^|\n)\s*(#{1,6}\s|[-*+•·]\s|\d+[.)、]\s?)|\s#{1,6}\s|\s[-–—]\s/;
+function compactLine(n) {
+  let t = cleanText(n.text);
+  if (t && STRUCT_RE.test(t)) t = '「' + t + '」';
+  const L = t ? t.split('\n') : [''], m = imgMark(n);
+  L[0] = (n.tag ? `【${n.tag}】` : '') + L[0] + (m ? (L[0] ? ' ' : '') + m : '');
+  if (!L[0] && L.length === 1) L[0] = '（未命名）';
+  return L;
+}
+function serializeCompact(nImg) {
+  const R = S.root; if (!has(R)) return '';
+  const kids = R.children.filter(has);
+  if (!kids.length && !nImg) return lines(R).join('\n');  // 只写了一句话：当普通聊天原样发送
+  const out = [];
+  if (cleanText(R.text) || R.img || R.tag) { const L = compactLine(R); L.forEach(l => out.push(l)); }
+  (function walk(list, d) {
+    list.filter(has).forEach(c => {
+      const L = compactLine(c), pad = '  '.repeat(d);
+      out.push(pad + '- ' + L[0]); L.slice(1).forEach(l => out.push(pad + '  ' + l)); walk(c.children, d + 1);
+    });
+  })(kids, 0);
+  return (S.preamble ? S.preamble + '\n' : '') + out.join('\n');
+}
+/* 编号格式：层级只用行首编号表示（1 / 1.1 / 1.1.1），不用 # 和 -，
+   所以主题原文里出现的 # - 1. 等符号都不会被误认成层级；缩进只是为了好看 */
+function serializeNumbered(nImg) {
+  const R = S.root; if (!has(R)) return '';
+  const kids = R.children.filter(has);
+  if (!kids.length && !nImg) return lines(R).join('\n');  // 只写了一句话：当普通聊天原样发送
+  const out = []; let multi = false, tagged = false;
+  const push = (n, label, pad) => {
+    const L = lines(n); if (L.length > 1) multi = true; if (n.tag) tagged = true;
+    out.push(pad + label + L[0]);
+    const cont = pad + ' '.repeat(label.length);
+    L.slice(1).forEach(l => out.push(cont + l));
+  };
+  if (cleanText(R.text) || R.img || R.tag) push(R, '主题：', '');
+  (function walk(list, d) {
+    list.filter(has).forEach(c => { push(c, NUM.get(c.id) + ' ', '  '.repeat(d)); walk(c.children, d + 1); });
+  })(kids, 0);
+  const rule = ['层级看行首编号：2.1 是 2 的子主题，2.1.3 是 2.1 的子主题', '编号后面整行都是该主题原文，里面的 # - 等符号不代表层级'];
+  if (multi) rule.push('没有编号的缩进行是上一个主题的换行续写');
+  if (tagged) rule.push('【】是主题类型标记');
+  if (nImg) rule.push('[图N] 是第 N 张附图');
+  const intro = [S.preamble, `（${rule.join('；')}。）`].filter(Boolean).join('\n');
+  return intro + '\n' + out.join('\n');
 }
 function serialize() { return serializeFull().text; }
 /* skill 模式：首行「标识 + 中心主题」，其余全部是缩进列表；格式说明放在 AI 那边的 structured-input skill 里 */
@@ -365,8 +424,34 @@ function subtreeText(n) {
 }
 
 /* ---------------- 粘贴：多行大纲 → 主题 ---------------- */
+/* 编号格式（本程序发出去的默认格式）还原成导图：主题：xxx / 1 xxx / 1.1 xxx，没编号的缩进行是续行 */
+const NUM_RE = /^\s*(\d+(?:\.\d+)*)\s+(.*)$/;
+function parseNumbered(text) {
+  let rows = text.replace(/\r/g, '').split('\n');
+  const cut = rows.findIndex(l => /^附图共 \d+ 张/.test(l.trim())); if (cut >= 0) rows = rows.slice(0, cut);
+  rows = rows.filter(l => l.trim() && !/^（层级看行首编号/.test(l.trim()));
+  const numbered = rows.filter(l => NUM_RE.test(l)).length;
+  if (numbered < 2 || numbered < rows.length * 0.5) return null;       // 不像编号格式
+  const tagOf = body => { const m = body.match(/^【([^】]{1,8})】\s*/); return m && S.tags.includes(m[1]) ? [m[1], body.slice(m[0].length)] : ['', body]; };
+  const root = mk(); let hasRoot = false; const byNum = new Map(); let last = null;
+  for (const line of rows) {
+    const t = line.trim(), m = line.match(NUM_RE), r = t.match(/^主题：(.*)$/);
+    if (r && !hasRoot) { const [g, b] = tagOf(r[1]); root.text = b; root.tag = g; hasRoot = true; last = root; continue; }
+    if (m) {
+      const [g, b] = tagOf(m[2]), n = mk(b, g), parts = m[1].split('.');
+      const parent = parts.length > 1 ? (byNum.get(parts.slice(0, -1).join('.')) || last || root) : root;
+      parent.children.push(n); byNum.set(m[1], n); last = n;
+    } else if (last) last.text += '\n' + t;                            // 续行
+  }
+  return hasRoot ? [root] : root.children;
+}
 function parseOutline(text) {
-  const rows = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
+  const num = parseNumbered(text); if (num) return num;
+  const rows = text.replace(/\r/g, '').split('\n').filter(l => l.trim() && !/^附图共\s*\d+\s*张/.test(l.trim()));
+  // 紧凑格式：第一行是不带符号的中心主题，下面是顶格的 - 列表 → 第一行当作根
+  const BUL = /^([-*+•·▪◦●○]\s|\d+[.)]\s|\d+、)/;
+  if (rows.length > 1 && !BUL.test(rows[0].trim()) && !/^#{1,6}\s/.test(rows[0].trim()) && !/^\s/.test(rows[0])
+      && BUL.test(rows[1]) && !rows.slice(1).some(l => !/^\s/.test(l) && !BUL.test(l.trim()))) rows[0] = '# ' + rows[0];
   const heads = rows.map(l => (l.trim().match(/^(#{1,6})\s/) || [, ''])[1].length).filter(Boolean);
   const hmin = heads.length ? Math.min(...heads) : 1;
   const flat = []; let base = 0, stack = [];
@@ -384,6 +469,7 @@ function parseOutline(text) {
     }
     let tag = ''; const tg = body.match(/^【([^】]{1,8})】\s*/);
     if (tg && S.tags.includes(tg[1])) { tag = tg[1]; body = body.slice(tg[0].length); }
+    body = body.replace(/^「([\s\S]*)」(\s*\[图\d+\])?$/, '$1$2');           // 紧凑格式里整段包裹的原文
     flat.push({ n: mk(body, tag), level });
   }
   const roots = [], st = [];
@@ -1171,6 +1257,7 @@ async function boot() {
     if (typeof cfg.image_max_side === 'number') S.imgMax = cfg.image_max_side;
     if (cfg.image_mode) S.imageMode = cfg.image_mode;
     if (typeof cfg.use_skill === 'boolean') S.useSkill = cfg.use_skill;
+    if (['compact', 'numbered', 'markdown'].includes(cfg.text_format)) S.format = cfg.text_format;
     if (typeof cfg.skill_marker === 'string' && cfg.skill_marker.trim()) S.marker = cfg.skill_marker.trim();
   }
   $('#tagHelp').textContent = S.tags.map((t, k) => `${k + 1}${t}`).join(' ');
