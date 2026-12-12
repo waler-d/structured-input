@@ -1,12 +1,12 @@
 # 结构化输入（Structured Input）
 
-[下载 Windows v3.1](https://github.com/waler-d/structured-input/releases/download/v3.1/StructuredInput-Windows-v3.1.zip) · [下载 macOS 通用测试版](https://github.com/waler-d/structured-input/releases/download/macos-v3.1-beta.1/StructuredInput-macOS-universal.zip) · [Mac 安装与使用说明](macos/README.md)
+[下载 Windows v3.1](https://github.com/waler-d/structured-input/releases/download/v3.1/StructuredInput-Windows-v3.1.zip) · [下载 macOS 框选定位版（Apple Silicon）](https://github.com/waler-d/structured-input/raw/refs/heads/main/downloads/StructuredInput-macOS-arm64-calibration.zip) · [旧版 macOS 通用测试版](https://github.com/waler-d/structured-input/releases/download/macos-v3.1-beta.1/StructuredInput-macOS-universal.zip) · [Mac 安装与使用说明](macos/README.md)
 
 一个贴在 AI 聊天输入框上的「思维导图式」输入框，支持 Claude、Codex、Antigravity 桌面版。
 
 聊天框只能一行行打字，复杂的需求很难讲清楚。结构化输入让你用和 WPS 思维导图一样的操作整理思路（可以插截图），按 `Ctrl+Enter` 后，它把导图转成 AI 好理解的层级文本，连同截图一起自动粘贴进原来的输入框并发送。
 
-- 自动识别 AI 应用输入框的真实位置，浮窗贴在上面并实时跟随
+- macOS 支持框选并保存输入框位置，Windows 支持自动定位
 - Enter / Tab / 拖动 / 框选 / 右键菜单，和 WPS 思维导图一致
 - 截图直接 `Ctrl+V` 贴进主题，发送时自动作为附件，并标明每张图属于哪个分支
 - 一键把当前导图保存成 Markdown（含截图），好想法随时记下来
@@ -14,9 +14,17 @@
 
 ## macOS 13 及以上
 
-支持 Apple Silicon 和 Intel。解压后将 `StructuredInput.app` 拖入“应用程序”再启动，无需安装 Python。测试版尚未经 Apple 公证，首次启动和辅助功能授权请先阅读 [Mac 说明](macos/README.md)。
+[框选定位版发布说明与 SHA-256](downloads/README.md)
 
-先点一下聊天输入框，按 `⌥⌘M` 打开编辑器，按 `⌘Return` 粘贴并发送。也可以从菜单栏独立打开，用 `⇧⌘C` 复制层级文本。下文的安装方法、快捷键和设置说明以 Windows 版为准。
+本次发布包适用于 Apple Silicon。解压后将应用拖入“应用程序”，启动后在“系统设置 → 隐私与安全性 → 辅助功能”中允许当前版本。安装和权限说明见 [Mac 使用指南](macos/README.md)。
+
+**首次使用请先定位，再打开浮窗。**
+
+1. 打开聊天窗口，按 `⌥⌘K`（Option + Command + K），用鼠标拖框选中整个聊天输入框，松开鼠标保存位置。
+2. 点击聊天输入框，按 `⌥⌘M` 唤出浮窗。以后在相同布局下直接按 `⌥⌘M` 即可。
+3. 如果切换侧栏或调整布局后出现偏移，重新按 `⌥⌘K` 框选。框选时按 `Esc` 取消，按 `Delete` 清除已保存的位置。
+
+如已连接原输入框，按 `⌘Return` 会粘贴并发送。也可以用 `⇧⌘C` 复制文字后手动粘贴。下文以 Windows 版为准。
 
 ## Windows 系统要求
 

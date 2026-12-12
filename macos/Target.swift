@@ -2,24 +2,31 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
-private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     var result: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, key as CFString, &result) == .success else { return nil }
     return result
 }
 
-private func element(_ owner: AXUIElement, _ key: String) -> AXUIElement? {
+func element(_ owner: AXUIElement, _ key: String) -> AXUIElement? {
     guard let value = attribute(owner, key), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
     return (value as! AXUIElement)
 }
 
-private func frame(_ item: AXUIElement) -> CGRect? {
+func frame(_ item: AXUIElement) -> CGRect? {
     guard let pos = attribute(item, kAXPositionAttribute), let size = attribute(item, kAXSizeAttribute),
           CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
     var p = CGPoint.zero, s = CGSize.zero
     guard AXValueGetValue(pos as! AXValue, .cgPoint, &p), AXValueGetValue(size as! AXValue, .cgSize, &s),
           s.width > 0, s.height > 0, let top = NSScreen.screens.first?.frame.maxY else { return nil }
     return CGRect(x: p.x, y: top - p.y - s.height, width: s.width, height: s.height)
+}
+
+private func isEditor(_ item: AXUIElement) -> Bool {
+    guard let role = attribute(item, kAXRoleAttribute) as? String,
+          (attribute(item, kAXSubroleAttribute) as? String) != "AXSecureTextField" else { return false }
+    return role == kAXTextAreaRole || role == kAXTextFieldRole ||
+        (attribute(item, "AXEditable") as? Bool == true)
 }
 
 // Capture the specific window and editor at invocation. Never type into a newly focused window.
@@ -30,11 +37,22 @@ final class Target {
     let field: AXUIElement?
     let name: String
     var bounds: CGRect? { frame(window) }
-    var input: CGRect? { field.flatMap(frame) }
+    private let editor: AXUIElement?
+    private let fallback: InputPlacement?
+    var input: CGRect? {
+        guard let host = bounds else { return nil }
+        if let editor, let rect = frame(editor), rect.height < host.height * 0.85,
+           host.intersects(rect) { return rect }
+        return fallback?.rect(in: host)
+    }
     var calibrationKey: String { "position." + (app.bundleIdentifier ?? name) }
 
-    init?(_ app: NSRunningApplication) {
-        guard let name = app.localizedName, ["claude", "codex", "antigravity"].contains(name.lowercased()),
+    static func supports(name: String, bundleID: String?) -> Bool {
+        bundleID == "com.openai.codex" || ["claude", "codex", "antigravity"].contains(name.lowercased())
+    }
+
+    init?(_ app: NSRunningApplication, pointer: CGPoint, expanded: Bool) {
+        guard let name = app.localizedName, Self.supports(name: name, bundleID: app.bundleIdentifier),
               AXIsProcessTrusted() else { return nil }
         self.app = app
         self.name = name
@@ -42,21 +60,26 @@ final class Target {
         AXUIElementSetMessagingTimeout(ax, 0.35)
         // Chromium-based apps may not expose focused text fields until requested.
         AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        guard let window = element(ax, kAXFocusedWindowAttribute) else { return nil }
+        let focus = element(ax, kAXFocusedUIElementAttribute)
+        guard let window = element(ax, kAXFocusedWindowAttribute)
+                ?? focus.flatMap({ element($0, kAXWindowAttribute) })
+                ?? element(ax, kAXMainWindowAttribute) else { return nil }
         self.window = window
         process = ax
-        field = element(ax, kAXFocusedUIElementAttribute)
+        field = focus
+        guard let host = frame(window) else { return nil }
+        var locator = InputLocator(process: ax, window: window, host: host, pointer: pointer)
+        let located = locator.locate(focus: focus, expanded: expanded)
+        editor = located
+        fallback = located.flatMap(frame).map { InputPlacement(rect: $0, host: host) }
     }
 
     var verified: Bool {
         guard !app.isTerminated, app.isActive, let field,
               let active = element(process, kAXFocusedWindowAttribute), CFEqual(active, window),
-              let focus = element(process, kAXFocusedUIElementAttribute), CFEqual(focus, field),
-              let role = attribute(focus, kAXRoleAttribute) as? String,
-              (attribute(focus, kAXSubroleAttribute) as? String) != "AXSecureTextField"
+              let focus = element(process, kAXFocusedUIElementAttribute), CFEqual(focus, field)
         else { return false }
-        return role == kAXTextAreaRole || role == kAXTextFieldRole ||
-            (attribute(focus, "AXEditable") as? Bool == true)
+        return isEditor(focus)
     }
 
     func key(_ code: Int, command: Bool = false) throws {

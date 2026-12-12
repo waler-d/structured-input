@@ -19,10 +19,30 @@ extension Controller {
                 """)
             guard ok as? Bool == true else { throw Problem("编辑器未启动") }
             ready = true
-            if !testing {
-                if AXIsProcessTrusted() { standalone() }
-                return
-            }
+            if !testing { return }
+            guard Target.supports(name: "ChatGPT", bundleID: "com.openai.codex"),
+                  !Target.supports(name: "ChatGPT", bundleID: nil)
+            else { throw Problem("Codex recognition") }
+            let screen = CGRect(x: -1200, y: 0, width: 1200, height: 800)
+            let input = CGRect(x: -847, y: 70, width: 390, height: 52)
+            guard InputLocator.score(role: "AXGroup", editable: false, focused: false,
+                                     marked: true, rect: input, host: screen, pointer: .zero) != nil,
+                  InputLocator.score(role: "AXTextArea", editable: false, focused: false,
+                                     marked: false, rect: input, host: screen, pointer: .zero) != nil,
+                  InputLocator.score(role: "AXGroup", editable: false, focused: false,
+                                     marked: false, rect: input, host: screen, pointer: .zero) == nil,
+                  InputLocator.score(role: "AXWebArea", editable: true, focused: true,
+                                     marked: false, rect: screen, host: screen, pointer: .zero) == nil
+            else { throw Problem("editor selection") }
+            let placement = InputPlacement(rect: input, host: screen)
+            let moved = screen.offsetBy(dx: 1200, dy: 70)
+            guard placement.rect(in: moved) == input.offsetBy(dx: 1200, dy: 70)
+            else { throw Problem("manual positioning") }
+            guard Dock.inputFrame(input, height: 330, visible: screen) ==
+                    CGRect(x: -847, y: 70, width: 390, height: 330),
+                  Dock.inputFrame(input.offsetBy(dx: 790, dy: 670), height: 330, visible: screen) ==
+                    CGRect(x: -390, y: 470, width: 390, height: 330)
+            else { throw Problem("input alignment") }
             let result = try await runScript(#"""
                 endEdit();
                 const api = pywebview.api;
@@ -57,7 +77,7 @@ extension Controller {
                   (try? store.image("../bad")) == nil,
                   try store.fm.contentsOfDirectory(atPath: store.history.path).isEmpty
             else { throw Problem("unexpected export or send") }
-            print("PASS: WebKit editor, outline, screenshot, draft, Markdown, send guard")
+            print("PASS: input alignment, WebKit editor, outline, screenshot, draft, Markdown, send guard")
             try? store.fm.removeItem(at: store.root)
             exit(0)
         } catch {

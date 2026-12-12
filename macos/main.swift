@@ -41,16 +41,14 @@ final class Controller: NSObject, NSApplicationDelegate, WKScriptMessageHandlerW
             menu()
             if !installKeys() { alert("部分全局热键已被占用。可从菜单栏图标打开编辑器。") }
             Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
+                DispatchQueue.main.async { [weak self] in
                     guard let self, self.dock.panel.isVisible, self.dock.panel.isKeyWindow,
                           self.dock.target != nil else { return }
                     self.dock.place()
                 }
             }
-            if !AXIsProcessTrusted() {
-                alert("先在 Claude、Codex 或 Antigravity 的聊天输入框点一下，再按 ⌥⌘M 唤出浮窗。自动粘贴需要在系统设置中为「结构化输入」开启辅助功能。不开启也可以独立编辑，用 ⇧⌘C 复制文本。")
-                requestAccess()
-            }
+            let trusted = AXIsProcessTrusted()
+            NSLog("StructuredInput accessibility granted: %@", trusted ? "yes" : "no")
         } catch {
             if testing { print(error); exit(1) }
             alert("启动失败：" + error.localizedDescription)
@@ -103,8 +101,40 @@ final class Controller: NSObject, NSApplicationDelegate, WKScriptMessageHandlerW
             dock.target?.app.activate(options: [.activateIgnoringOtherApps])
         }
     }
-    func show(_ target: Target?) {
+    private var overlay: Panel?
+
+    private func calibrate(_ host: CGRect, key: String, front: NSRunningApplication) {
+        let panel = Panel(contentRect: host, styleMask: [.borderless], backing: .buffered, defer: false)
+        let view = CalibrationView(frame: CGRect(origin: .zero, size: host.size))
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.contentView = view
+        view.finish = { [weak self] rect in
+            if let rect {
+                if rect.isEmpty {
+                    UserDefaults.standard.removeObject(forKey: key)
+                } else {
+                    UserDefaults.standard.set(InputPlacement(rect: rect, host: host).values, forKey: key)
+                }
+            }
+            self?.overlay?.orderOut(nil)
+            self?.overlay = nil
+            front.activate(options: [.activateIgnoringOtherApps])
+        }
+        overlay = panel
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(view)
+    }
+
+    func show(_ target: Target?, anchor: CGPoint? = nil, host: CGRect? = nil, key: String? = nil) {
+        dock.calibrationHost = host
+        dock.placement = key.flatMap { InputPlacement(key: $0) }
         dock.target = target
+        dock.pointerAnchor = anchor
         dock.free = false
         dock.place()
         NSApp.activate(ignoringOtherApps: true)
@@ -117,23 +147,69 @@ final class Controller: NSObject, NSApplicationDelegate, WKScriptMessageHandlerW
 
     func hotKey(_ id: UInt32) {
         if id == 2 { quit(); return }
-        guard ready, !sending else { return }
+        guard ready, !sending, overlay == nil else { return }
         if id == 0 && dock.panel.isKeyWindow { hide(); return }
-        guard let front = NSWorkspace.shared.frontmostApplication, let target = Target(front) else {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              Target.supports(name: front.localizedName ?? "", bundleID: front.bundleIdentifier) else {
             standalone()
-            editor.evaluateJavaScript("MI.toast('请检查辅助功能权限，并在支持的聊天输入框按 ⌥⌘M')")
+            editor.evaluateJavaScript("MI.toast('请切换到 ChatGPT、Codex、Claude 或 Antigravity 后再唤出')")
             return
         }
-        if id == 1, let rect = target.bounds {
-            let mouse = NSEvent.mouseLocation
-            guard rect.contains(mouse) else { return }
-            UserDefaults.standard.set([(mouse.x - rect.minX) / rect.width, mouse.y - rect.minY],
-                                      forKey: target.calibrationKey)
+        let mouse = NSEvent.mouseLocation
+        let trusted = AXIsProcessTrusted()
+        NSLog("InputLocator accessibility=%@", trusted ? "yes" : "no")
+        guard trusted else {
+            screenPlacement(front, mouse: mouse, selecting: id == 1)
+            return
         }
-        show(target)
+        connect(front, mouse: mouse, calibrate: id == 1, retries: 2)
+    }
+
+    private func screenPlacement(_ front: NSRunningApplication, mouse: CGPoint, selecting: Bool) {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
+        let host = screen.visibleFrame
+        let key = "screenRect." + (front.bundleIdentifier ?? "") + "." + screen.localizedName
+        if selecting { calibrate(host, key: key, front: front); return }
+        show(nil, anchor: mouse, host: host, key: key)
+        if dock.placement == nil {
+            editor.evaluateJavaScript("MI.toast('未连接聊天窗口。回到聊天窗口按 ⌥⌘K 框选输入框。')")
+        }
+    }
+
+    private func connect(_ front: NSRunningApplication, mouse: CGPoint, calibrate: Bool, retries: Int) {
+        guard front.isActive, !sending else { return }
+        let candidate = Target(front, pointer: mouse, expanded: retries == 0)
+        if !calibrate && candidate?.input == nil && retries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                self?.connect(front, mouse: mouse, calibrate: calibrate, retries: retries - 1)
+            }
+            return
+        }
+        guard let target = candidate, let host = target.bounds else {
+            screenPlacement(front, mouse: mouse, selecting: calibrate)
+            return
+        }
+        let key = "inputRect." + target.calibrationKey
+        if calibrate {
+            self.calibrate(host, key: key, front: front)
+            return
+        }
+        guard front.isActive else { return }
+        dock.big = false
+        show(target, anchor: mouse, host: host, key: key)
+        if let rect = target.input {
+            let actual = dock.panel.frame
+            NSLog("InputLocator alignment dx=%.1f dy=%.1f dw=%.1f",
+                  actual.minX - rect.minX, actual.minY - rect.minY, actual.width - rect.width)
+        }
+        if target.input == nil && dock.placement == nil {
+            editor.evaluateJavaScript("MI.toast('未识别输入框。回到聊天窗口按 ⌥⌘K 框选一次。')")
+        }
     }
 
     func applicationWillResignActive(_ notification: Notification) {
+        overlay?.orderOut(nil)
+        overlay = nil
         if !testing && !sending { dock.panel.orderOut(nil) }
     }
 
