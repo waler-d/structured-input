@@ -1,5 +1,7 @@
 # 结构化输入（Structured Input）
 
+[下载 Windows v3.1](https://github.com/waler-d/structured-input/releases/download/v3.1/StructuredInput-Windows-v3.1.zip) · [下载 macOS 通用测试版](https://github.com/waler-d/structured-input/releases/download/macos-v3.1-beta.1/StructuredInput-macOS-universal.zip) · [Mac 安装与使用说明](macos/README.md)
+
 一个贴在 AI 聊天输入框上的「思维导图式」输入框，支持 Claude、Codex、Antigravity 桌面版。
 
 聊天框只能一行行打字，复杂的需求很难讲清楚。结构化输入让你用和 WPS 思维导图一样的操作整理思路（可以插截图），按 `Ctrl+Enter` 后，它把导图转成 AI 好理解的层级文本，连同截图一起自动粘贴进原来的输入框并发送。
@@ -8,11 +10,17 @@
 - Enter / Tab / 拖动 / 框选 / 右键菜单，和 WPS 思维导图一致
 - 截图直接 `Ctrl+V` 贴进主题，发送时自动作为附件，并标明每张图属于哪个分支
 - 一键把当前导图保存成 Markdown（含截图），好想法随时记下来
-- 所有数据只存在你自己电脑上，程序不联网
+- 草稿、截图和导图保存在本机。点击发送后，目标 AI 应用会按其自身设置处理你提交的内容。
 
-## 系统要求
+## macOS 13 及以上
 
-- **Windows 10 / 11**（Mac 版开发中）
+支持 Apple Silicon 和 Intel。解压后将 `StructuredInput.app` 拖入“应用程序”再启动，无需安装 Python。测试版尚未经 Apple 公证，首次启动和辅助功能授权请先阅读 [Mac 说明](macos/README.md)。
+
+先点一下聊天输入框，按 `⌥⌘M` 打开编辑器，按 `⌘Return` 粘贴并发送。也可以从菜单栏独立打开，用 `⇧⌘C` 复制层级文本。下文的安装方法、快捷键和设置说明以 Windows 版为准。
+
+## Windows 系统要求
+
+- **Windows 10 / 11**
 - 需要 Microsoft Edge WebView2 运行时：Windows 11 自带；Windows 10 如果打不开，到 <https://developer.microsoft.com/microsoft-edge/webview2/> 下载安装「常青版」
 
 ## 安装

@@ -18,7 +18,8 @@ for arch in arm64 x86_64; do
     xcrun swiftc -parse-as-library -swift-version 5 -whole-module-optimization -O -target "$arch-apple-macos13.0" macos/*.swift -o "$out/$arch"
 done
 lipo -create "$out/arm64" "$out/x86_64" -output "$bin"
-lipo -verify_arch arm64 x86_64 "$bin"
+lipo "$bin" -verify_arch arm64 x86_64
+lipo "$bin" -archs
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 ditto -c -k --keepParent --norsrc "$app" dist/StructuredInput-macOS-universal.zip

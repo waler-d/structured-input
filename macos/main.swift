@@ -157,6 +157,9 @@ final class Controller: NSObject, NSApplicationDelegate, WKScriptMessageHandlerW
         func done(_ value: Any? = nil) { reply(value, nil) }
         do {
             switch op {
+            case "editor_error":
+                if testing { print("JavaScript error:", args); exit(1) }
+                done()
             case "ready":
                 done()
                 Task { await self.didLoad() }

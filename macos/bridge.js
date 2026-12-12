@@ -1,6 +1,7 @@
 // Injected only into the bundled editor. Reuse the editor's asynchronous host API.
 (() => {
   const send = (name, ...args) => window.webkit.messageHandlers.native.postMessage([name, ...args]);
+  window.addEventListener('error', event => send('editor_error', String(event.message), event.lineno));
   const api = {};
   for (const key of ['get_config', 'save_draft', 'load_draft', 'save_image', 'load_image',
     'paste_image', 'paste_text', 'copy', 'save_map', 'send', 'set_mode', 'hide', 'quit_app',

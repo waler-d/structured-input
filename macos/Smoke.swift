@@ -2,20 +2,28 @@ import AppKit
 import WebKit
 
 extension Controller {
+    private func runScript(_ body: String) async throws -> Any? {
+        try await withCheckedThrowingContinuation { continuation in
+            editor.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { result in
+                continuation.resume(with: result)
+            }
+        }
+    }
+
     func didLoad() async {
         do {
-            let ok = try await editor.callAsyncJavaScript("""
+            let ok = try await runScript("""
                 for (let i = 0; i < 100 && !document.querySelector('.node'); i++)
                     await new Promise(resolve => setTimeout(resolve, 30));
                 return !!MI._s.root && !!document.querySelector('.node');
-                """, arguments: [:], in: nil, in: .page)
+                """)
             guard ok as? Bool == true else { throw Problem("编辑器未启动") }
             ready = true
             if !testing {
                 if AXIsProcessTrusted() { standalone() }
                 return
             }
-            let result = try await editor.callAsyncJavaScript(#"""
+            let result = try await runScript(#"""
                 endEdit();
                 const api = pywebview.api;
                 const expect = (test, reason) => { if (!test) throw new Error(reason); };
@@ -40,7 +48,7 @@ extension Controller {
                 const blocked = await api.send('test', []);
                 expect(!blocked.ok, 'standalone send must fail');
                 return saved.name;
-                """#, arguments: [:], in: nil, in: .page)
+                """#)
             guard let name = result as? String else { throw Problem("missing map") }
             let file = store.saved.appendingPathComponent(name)
             let md = try String(contentsOf: file, encoding: .utf8)
@@ -53,7 +61,7 @@ extension Controller {
             try? store.fm.removeItem(at: store.root)
             exit(0)
         } catch {
-            print("Editor error:", error)
+            print("Editor error:", error, (error as NSError).userInfo)
             if testing { exit(1) }
             alert("编辑器加载失败，请重新打开应用。")
         }
