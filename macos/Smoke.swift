@@ -5,7 +5,7 @@ extension Controller {
     func didLoad() async {
         do {
             let ok = try await editor.callAsyncJavaScript("""
-                for (let i = 0; i < 100 && !MI._s.root; i++)
+                for (let i = 0; i < 100 && !document.querySelector('.node'); i++)
                     await new Promise(resolve => setTimeout(resolve, 30));
                 return !!MI._s.root && !!document.querySelector('.node');
                 """, arguments: [:], in: nil, in: .page)
@@ -15,7 +15,6 @@ extension Controller {
                 if AXIsProcessTrusted() { standalone() }
                 return
             }
-            defer { try? FileManager.default.removeItem(at: store.root) }
             let result = try await editor.callAsyncJavaScript(#"""
                 endEdit();
                 const api = pywebview.api;

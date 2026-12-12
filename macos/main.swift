@@ -230,7 +230,12 @@ final class Controller: NSObject, NSApplicationDelegate, WKScriptMessageHandlerW
     }
 }
 
-let app = NSApplication.shared
-let controller = Controller()
-app.delegate = controller
-app.run()
+@main
+struct StructuredInput {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let controller = Controller()
+        app.delegate = controller
+        withExtendedLifetime(controller) { app.run() }
+    }
+}

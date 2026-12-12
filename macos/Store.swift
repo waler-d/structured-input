@@ -1,6 +1,5 @@
 import AppKit
 import ImageIO
-import UniformTypeIdentifiers
 
 struct Problem: LocalizedError {
     let message: String
@@ -31,8 +30,8 @@ final class Store {
     }
 
     init(testing: Bool) throws {
-        root = testing ? fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            : try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+        root = testing ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            : try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                          appropriateFor: nil, create: true).appendingPathComponent("StructuredInput")
         for url in [root, saved, history, images] {
             try fm.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

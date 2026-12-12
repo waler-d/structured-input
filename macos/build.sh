@@ -15,7 +15,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns -o "$resources/AppIcon.icns" "$out/AppIcon.iconset"
 for arch in arm64 x86_64; do
-    xcrun swiftc -swift-version 5 -O -target "$arch-apple-macos13.0" macos/*.swift -o "$out/$arch"
+    xcrun swiftc -parse-as-library -swift-version 5 -whole-module-optimization -O -target "$arch-apple-macos13.0" macos/*.swift -o "$out/$arch"
 done
 lipo -create "$out/arm64" "$out/x86_64" -output "$bin"
 lipo -verify_arch arm64 x86_64 "$bin"
