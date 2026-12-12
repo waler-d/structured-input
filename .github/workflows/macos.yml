@@ -1,0 +1,31 @@
+name: macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, macos]
+    paths: ['macos/**', 'ui.html', 'icon.ico', '.github/workflows/macos.yml']
+  pull_request:
+    paths: ['macos/**', 'ui.html', 'icon.ico', '.github/workflows/macos.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify universal app
+        run: bash macos/build.sh
+      - name: Exercise editor and native bridge in isolated storage
+        run: |
+          ditto -x -k dist/StructuredInput-macOS-universal.zip "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/unpacked/StructuredInput.app/Contents/MacOS/StructuredInput" --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StructuredInput-macOS
+          path: dist/StructuredInput-macOS-universal.zip
+          if-no-files-found: error
